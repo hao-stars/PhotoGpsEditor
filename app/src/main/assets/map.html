@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>选位置</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  html, body { margin:0; padding:0; height:100%; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+  #map { position:absolute; top:0; left:0; right:0; bottom:0; background:#e8e8e8; }
+  .leaflet-container { background:#e8e8e8; }
+  .pin-inner {
+    width:18px; height:18px; border-radius:50%;
+    background:#2E6BE6; border:3px solid #fff;
+    box-shadow:0 1px 6px rgba(0,0,0,.45);
+  }
+  #topbar {
+    position:absolute; top:0; left:0; right:0; z-index:1000;
+    background:rgba(255,255,255,.96); padding:10px 12px;
+    box-shadow:0 1px 6px rgba(0,0,0,.12);
+    display:flex; gap:8px; align-items:center;
+  }
+  #q {
+    flex:1; border:1px solid #ddd; border-radius:18px; padding:8px 14px;
+    font-size:14px; outline:none; background:#f7f7f9;
+  }
+  #searchBtn {
+    border:none; background:#2E6BE6; color:#fff; border-radius:18px;
+    padding:8px 16px; font-size:14px;
+  }
+  #bottom {
+    position:absolute; left:0; right:0; bottom:0; z-index:1000;
+    background:rgba(255,255,255,.97); padding:12px 14px 18px;
+    box-shadow:0 -1px 10px rgba(0,0,0,.12);
+    transform:translateY(110%); transition:transform .18s ease;
+  }
+  #bottom.show { transform:translateY(0); }
+  #coord { font-size:15px; color:#111; margin-bottom:4px; font-weight:600; }
+  #hint { font-size:12px; color:#888; margin-bottom:10px; }
+  #useBtn {
+    width:100%; border:none; background:#2E6BE6; color:#fff;
+    border-radius:10px; padding:13px 0; font-size:16px;
+  }
+  #switch {
+    position:absolute; right:12px; bottom:120px; z-index:1000;
+    background:#fff; border:none; border-radius:22px; padding:9px 16px;
+    font-size:13px; box-shadow:0 2px 8px rgba(0,0,0,.2);
+  }
+  #toast {
+    position:absolute; left:50%; top:64px; transform:translateX(-50%);
+    background:rgba(0,0,0,.78); color:#fff; padding:8px 14px;
+    border-radius:8px; font-size:13px; z-index:1200; display:none;
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="topbar">
+  <input id="q" type="search" placeholder="搜地名，如 黄山风景区" />
+  <button id="searchBtn">搜索</button>
+</div>
+
+<div id="toast"></div>
+<button id="switch">卫星图</button>
+
+<div id="bottom">
+  <div id="coord">—</div>
+  <div id="hint">点地图任意位置，坐标会显示在这里</div>
+  <button id="useBtn">使用这个位置</button>
+</div>
+
+<script src="leaflet.js"></script>
+<script>
+var normalLayer = L.tileLayer(
+  'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+  { subdomains: '1234', maxZoom: 18, minZoom: 3 });
+
+var satLayer = L.tileLayer(
+  'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
+  { subdomains: '1234', maxZoom: 18, minZoom: 3 });
+
+var map = L.map('map', {
+  zoomControl: true,
+  attributionControl: false,
+  layers: [normalLayer]
+}).setView([39.0842, 117.2009], 11);
+
+var pinIcon = L.divIcon({
+  className: '',
+  html: '<div class="pin-inner"></div>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12]
+});
+
+var marker = null;
+var picked = null;
+
+function showToast(msg) {
+  var t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(window._tt);
+  window._tt = setTimeout(function () { t.style.display = 'none'; }, 2600);
+}
+
+function pick(lat, lon, fromSearch) {
+  picked = { lat: lat, lon: lon };
+  if (marker) { map.removeLayer(marker); }
+  marker = L.marker([lat, lon], { icon: pinIcon }).addTo(map);
+  document.getElementById('coord').textContent =
+    lat.toFixed(6) + ', ' + lon.toFixed(6);
+  document.getElementById('hint').textContent =
+    '这是高德坐标（GCJ-02），App 会自动转成 WGS-84 写入照片';
+  document.getElementById('bottom').classList.add('show');
+}
+
+map.on('click', function (e) {
+  pick(e.latlng.lat, e.latlng.lng, false);
+});
+
+document.getElementById('useBtn').addEventListener('click', function () {
+  if (!picked) { showToast('先在地图上点一下'); return; }
+  if (window.AndroidBridge && AndroidBridge.onPick) {
+    AndroidBridge.onPick(picked.lat, picked.lon);
+  } else {
+    showToast('返回通道不可用');
+  }
+});
+
+var usingSat = false;
+document.getElementById('switch').addEventListener('click', function () {
+  if (usingSat) {
+    map.removeLayer(satLayer);
+    map.addLayer(normalLayer);
+    this.textContent = '卫星图';
+  } else {
+    map.removeLayer(normalLayer);
+    map.addLayer(satLayer);
+    this.textContent = '普通图';
+  }
+  usingSat = !usingSat;
+});
+
+// 高德瓦片是 GCJ-02，搜索接口（OSM）返回 WGS-84，需先转 GCJ 才能对齐
+var PI = 3.1415926535897932384626, A = 6378245.0, EE = 0.00669342162296594323;
+
+function outOfChina(lat, lon) {
+  return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271;
+}
+function tLat(x, y) {
+  var r = -100 + 2*x + 3*y + 0.2*y*y + 0.1*x*y + 0.2*Math.sqrt(Math.abs(x));
+  r += (20*Math.sin(6*x*PI) + 20*Math.sin(2*x*PI)) * 2/3;
+  r += (20*Math.sin(y*PI) + 40*Math.sin(y/3*PI)) * 2/3;
+  r += (160*Math.sin(y/12*PI) + 320*Math.sin(y*PI/30)) * 2/3;
+  return r;
+}
+function tLon(x, y) {
+  var r = 300 + x + 2*y + 0.1*x*x + 0.1*x*y + 0.1*Math.sqrt(Math.abs(x));
+  r += (20*Math.sin(6*x*PI) + 20*Math.sin(2*x*PI)) * 2/3;
+  r += (20*Math.sin(x*PI) + 40*Math.sin(x/3*PI)) * 2/3;
+  r += (150*Math.sin(x/12*PI) + 300*Math.sin(x/30*PI)) * 2/3;
+  return r;
+}
+function wgs84ToGcj02(lat, lon) {
+  if (outOfChina(lat, lon)) return { lat: lat, lon: lon };
+  var dLat = tLat(lon - 105, lat - 35);
+  var dLon = tLon(lon - 105, lat - 35);
+  var radLat = lat / 180 * PI;
+  var magic = Math.sin(radLat);
+  magic = 1 - EE * magic * magic;
+  var sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180) / ((A * (1 - EE)) / (magic * sqrtMagic) * PI);
+  dLon = (dLon * 180) / (A / sqrtMagic * Math.cos(radLat) * PI);
+  return { lat: lat + dLat, lon: lon + dLon };
+}
+
+document.getElementById('searchBtn').addEventListener('click', doSearch);
+document.getElementById('q').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') doSearch();
+});
+
+function doSearch() {
+  var q = document.getElementById('q').value.trim();
+  if (!q) { showToast('先输入地名'); return; }
+  showToast('搜索中…');
+  if (window.AndroidBridge && AndroidBridge.search) {
+    AndroidBridge.search(q);
+  } else {
+    showToast('搜索通道不可用，直接在地图上点');
+  }
+}
+
+// Java 回调：搜索成功（lat/lon 是 WGS-84）
+function showSearchResult(lat, lon, name) {
+  var g = wgs84ToGcj02(lat, lon);
+  map.setView([g.lat, g.lon], 15);
+  pick(g.lat, g.lon, true);
+  showToast(name ? ('已定位：' + name) : '已定位');
+}
+
+function searchFail(msg) {
+  showToast(msg || '没搜到，直接在地图上点选');
+}
+
+// 供 Android 调用
+function setPos(lat, lon, zoom) {
+  map.setView([lat, lon], zoom || 14);
+  pick(lat, lon, false);
+}
+</script>
+</body>
+</html>
